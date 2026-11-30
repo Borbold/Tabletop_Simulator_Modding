@@ -13,9 +13,9 @@ local function AddLink()
         collisionObj.destruct()
         broadcastToAll("Link to Self or duplicate Link", {0.943, 0.745, 0.14})
         return
-    end
+    end-- WBase.lua, AddLink
     local locP = self.positionToLocal(collisionObj.getPosition())
-    vBase.call("setNewLink", {oneWorld=oneWorld, locP=locP, collisionObj=collisionObj})
+    vBase.call("setNewLink", {oneWorld=oneWorld, locP=locP, collisionObj=collisionObj, plateScale=self.getScale()})
     collisionObj.destruct()
     oneWorld.call("JotBase")
     SetLinks()
@@ -69,6 +69,17 @@ function cbCTBase(base)
     oneWorld.getVar("mBag").call("PreImport", base)
 end
 
+local function parseLinks()
+    local t, out = oneWorld.getVar("lnk"), {}
+    if not t or t == "" then return out end
+    for entry in t:gmatch("[^,]+") do
+        local x, z, sX, sY, guid = entry:match(
+            "^%(([%d%.%-]+);([%d%.%-]+)%)%(([%d%.%-]+);([%d%.%-]+)%)@(%w+)$")
+        if guid then table.insert(out, {x = x, z = z, sX = sX, sY = sY, guid = guid}) end
+    end
+    return out
+end
+
 function SetLinks()
     if not vBase or vBase == null then vBase = oneWorld.getVar("vBase") CONFIG = JSON.decode(vBase.getVar("CONFIG")) end
     local t = oneWorld.getVar("lnk")
@@ -96,25 +107,16 @@ function SetLinks()
     }
 
     if self.getDescription() == "" then return end
-    for str in t:gmatch("[%(%-?%d.%d;%-?%d.%d%)]*@") do
-        local words = vBase.call("parseStringInWords", {pString=str,rStr="[^(;@,)]+"})
-        local x, y = tonumber(words[1]), tonumber(words[2])
-        local sX, sY = tonumber(words[3]), tonumber(words[4])
-
-        local newButton = {
+    for i, l in ipairs(parseLinks()) do
+        table.insert(xmlTable[1].children, {
             tag = "Button",
             attributes = {
-                id = "link"..(#xmlTable[1].children + 1),
-                image = CONFIG.IMAGE_ASSETS.UI_LINK,
-                width = sX,
-                height = sY,
-                offsetXY = x.." "..y,
-                onClick = "ButtonLink"
+                id = "link"..i, image = CONFIG.IMAGE_ASSETS.UI_LINK,
+                width = l.sX, height = l.sY,
+                offsetXY = l.x.." "..l.z, onClick = "ButtonLink"
             }
-        }
-        table.insert(xmlTable[1].children, newButton)
+        })
     end
-
     self.UI.setXmlTable(xmlTable)
 end
 
@@ -139,19 +141,14 @@ end
 function GetLink(id)
     if(oneWorld.getVar("mapIsBuild")) then broadcastToAll("Pack map objects", {0.94, 0.65, 0.02}) return end
     if(oneWorld.getVar("activeEdit")) then oneWorld.call("EditMode") return end
-    local lnk = ""
-    for w in oneWorld.getVar("lnk"):gmatch("[^(@,)]+") do
-        if(w:find("%a")) then
-            if(id == 1) then
-                lnk = w:sub(1, 6)
-                break
-            end
-            id = id - 1
-        end
-    end
-    local name = string.sub(oneWorld.call("ParceData", lnk), 1, 21)
-    if name != oneWorld.UI.getAttribute("mTxt", "text") then vBase.call("SetUIText", name) oneWorld.setVar("linkToMap", lnk) oneWorld.call("SetUI")
-    else oneWorld.call("GetBase", lnk) end
+    local link = parseLinks()[id]
+    if not link then broadcastToAll("No link on this plate", {0.94, 0.65, 0.02}) return end
+    local parsed = oneWorld.call("ParceData", link.guid)
+    if not parsed then broadcastToAll("Linked base not found in world", {0.94, 0.65, 0.02}) return end
+    local name = string.sub(parsed, 1, 21)
+    if name != oneWorld.UI.getAttribute("mTxt", "text") then
+        vBase.call("SetUIText", name) oneWorld.setVar("linkToMap", link.guid) oneWorld.call("SetUI")
+    else oneWorld.call("GetBase", link.guid) end
 end
 
 function ButtonLink(_, _, id) GetLink(tonumber(id:gsub("%D", ""), 10)) end

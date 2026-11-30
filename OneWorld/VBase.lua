@@ -32,6 +32,7 @@ function onDestroy() returnLiftHeight() end
         BAG_NAMES = {
             DEFAULT = "Same_Name_Here",
         },
+        NO_PACK_NAMES = { "Table", "Table_Custom" },
         ZONE_PREFIX = "SBx_",
         UI_COLORS = {
             YELLOW = {0.94, 0.75, 0.14},
@@ -78,15 +79,18 @@ function setObjectsInteractable(data)
 end
 
 function setNewLink(data)
-    local w, h = 450/4.5, 270/2.65
-    local lX, lZ, sX, sY = data.locP.x, data.locP.z, data.collisionObj.getVar("sX"), data.collisionObj.getVar("sY")
-    local x, z = round(lX*h), round(lZ*w)
+    local plate = data.plateScale or {x = 4.5, z = 2.65}
+    local w, h = 450/plate.x, 270/plate.z
+    local lX, lZ = data.locP.x, data.locP.z
+    local tScale = data.collisionObj.getScale()
+    local sX, sY = math.ceil(tScale.x*w), math.ceil(tScale.z*h)
+    local x, y = round(lX*w), round(lZ*h)
     if(data.oneWorld.getVar("r90") == 1 and self.getRotation().z == 180) then
         x = x*(-1)
     end
     local lnk = data.oneWorld.getVar("lnk")
     lnk = lnk ~= nil and lnk ~= "" and lnk.."," or ""
-    local newLnk = string.format("%s(%.2f;%.2f)(%.2f;%.2f)@%s", lnk, x, z, sX, sY, data.collisionObj.getDescription())
+    local newLnk = string.format("%s(%.2f;%.2f)(%.2f;%.2f)@%s", lnk, x, y, sX, sY, data.collisionObj.getDescription())
     data.oneWorld.setVar("lnk", newLnk)
 end
 

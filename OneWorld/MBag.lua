@@ -32,6 +32,9 @@ function onLoad(savedData)
 end
 
 -- Build --
+local CHUNK_SIZE = 1000
+local chunkGen = 0
+
 function CreateBagBuild(bag)
     vBase = oneWorld.getVar("vBase")
     bag.lock() activeBag = bag
@@ -41,6 +44,27 @@ function CreateBagBuild(bag)
     local posSpawn = oneWorld.getVar("wBase").getPosition()
     cloneActiveBag.setPosition({posSpawn.x, posSpawn.y - 5, posSpawn.z})
     Build()
+end
+-- Обрабатывает total элементов порциями по CHUNK_SIZE, по одной порции за кадр.
+-- Новая цепочка отменяет предыдущую через chunkGen.
+local function runInChunks(task, total, onDone)
+    if total < 1 then onDone() return end
+    chunkGen = chunkGen + 1
+    local gen, index = chunkGen, 1
+    local function step()
+        if gen ~= chunkGen then return end
+        local last = math.min(index + CHUNK_SIZE - 1, total)
+        while index <= last do
+            task(index)
+            index = index + 1
+        end
+        if index > total then onDone() return end
+        if (index - 1) % 5000 == 0 then
+            print(("[OneWorld] %d / %d"):format(index - 1, total))
+        end
+        Wait.frames(step, 1)
+    end
+    step()
 end
 
 local function EndBuild()
@@ -66,20 +90,20 @@ local function PutObjectsBuild(objectsString, index)
 end
 function Build()
     prs = oneWorld.getVar("aBase").getLuaScript()
-    if prs == "" or #activeBag.getObjects() == 0 then return end
+    if prs == "" or #activeBag.getObjects() == 0 then EndBuild() return end
     ss = ""
-    local objectsString, index = vBase.call("parseStringInWords", {pString=prs,rStr="[^\n]+"}), 1
+    local objectsString = vBase.call("parseStringInWords", {pString=prs, rStr="[^\n]+"})
     if(oneWorld.getVar("toggleMapBuild")) then
-        while index <= #objectsString do
-            index = PutObjectsBuild(objectsString, index)
-            if(index >= 5001) then print("[ff0000]ERROR[-]") break end
-        end
-        Wait.time(|| EndBuild(), 0.2)
+        runInChunks(
+            function(i) PutObjectsBuild(objectsString, i) end,
+            #objectsString,
+            function() Wait.time(|| EndBuild(), 0.2) end
+        )
     else
+        local index = 1
         Wait.condition(
             function() Wait.time(|| EndBuild(), 0.2) end,
             function()
-                -- A rather unnecessary workaround. With just one object in the field, it throws an error that doesn't affect the script's operation.
                 if #objectsString == 1 and index == 2 then return true end
                 index = PutObjectsBuild(objectsString, index)
                 return index > #objectsString
@@ -109,26 +133,24 @@ end
 function DoClear()
     ss = oneWorld.getVar("ss")
     oneWorld.getVar("aBase").setDescription(cloneActiveBag.getGUID())
-    local packGUID, index = vBase.call("parseStringInWords", {pString=ss,rStr="[^,]+"}), 1
+    local packGUID = vBase.call("parseStringInWords", {pString=ss, rStr="[^,]+"})
+    local function clearOne(i)
+        local obj = getObjectFromGUID(packGUID[i])
+        if obj then obj.destruct() end
+    end
     if(oneWorld.getVar("toggleMapBuild")) then
-        while(index <= #packGUID) do
-            if(getObjectFromGUID(packGUID[index])) then
-                getObjectFromGUID(packGUID[index]).destruct()
-            end
-            index = index + 1
-            if(index >= 5001) then print("[ff0000]ERROR[-]") break end
-        end
-        Wait.time(|| EndClear(), 0.2)
+        runInChunks(clearOne, #packGUID, function() Wait.time(|| EndClear(), 0.2) end)
     else
-        Wait.condition(function()
-            Wait.time(|| EndClear(), 0.2)
-        end, function()
-            if(getObjectFromGUID(packGUID[index])) then
-                getObjectFromGUID(packGUID[index]).destruct()
+        local index = 1
+        Wait.condition(
+            function() Wait.time(|| EndClear(), 0.2) end,
+            function()
+                if index > #packGUID then return true end
+                clearOne(index)
+                index = index + 1
+                return index > #packGUID
             end
-            index = index + 1
-            return index > #packGUID
-        end)
+        )
     end
 end
 -- Clear --
@@ -152,28 +174,27 @@ function DoPack(mBag)
     if not vBase or vBase == null then vBase = oneWorld.getVar("vBase") end
     ss = oneWorld.getVar("ss")
     oneWorld.getVar("aBase").setDescription(mBag.getGUID())
-    local packGUID, index = vBase.call("parseStringInWords", {pString=ss,rStr="[^,]+"}), 1
-    if(oneWorld.getVar("toggleMapBuild")) then
-        while(index <= #packGUID) do
-            if(getObjectFromGUID(packGUID[index])) then
-                mBag.putObject(getObjectFromGUID(packGUID[index]))
-                ss = ss.gsub(packGUID[index], "", 1)
-            end
-            index = index + 1
-            if(index >= 5001) then print("[ff0000]ERROR[-]") break end
+    local packGUID = vBase.call("parseStringInWords", {pString=ss, rStr="[^,]+"})
+    local function packOne(i)
+        local obj = getObjectFromGUID(packGUID[i])
+        if obj then
+            mBag.putObject(obj)
+            ss = ss.gsub(packGUID[i], "", 1)
         end
-        Wait.time(|| EndPack(mBag), 0.2)
+    end
+    if(oneWorld.getVar("toggleMapBuild")) then
+        runInChunks(packOne, #packGUID, function() Wait.time(|| EndPack(mBag), 0.2) end)
     else
-        Wait.condition(function()
-            Wait.time(|| EndPack(mBag), 0.2)
-        end, function()
-            if(getObjectFromGUID(packGUID[index])) then
-                mBag.putObject(getObjectFromGUID(packGUID[index]))
-                ss = ss.gsub(packGUID[index], "", 1)
+        local index = 1
+        Wait.condition(
+            function() Wait.time(|| EndPack(mBag), 0.2) end,
+            function()
+                if index > #packGUID then return true end
+                packOne(index)
+                index = index + 1
+                return index > #packGUID
             end
-            index = index + 1
-            return index > #packGUID
-        end)
+        )
     end
 end
 ----------

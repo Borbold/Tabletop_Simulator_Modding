@@ -184,7 +184,7 @@ local function positionObjectsForMode(selfPos, isEnabled)
     local mBagScale = isEnabled and {0, 0, 0} or {1, 1, 1}
     local aBagScale = isEnabled and {0, 0, 0} or {1, 1, 1}
     local vBaseScale = isEnabled and {sizeVPlate, 1, sizeVPlate} or {0.5, 1, 0.5}
-    local wBaseScale = isEnabled and {sizeWPlate, 1, sizeWPlate} or {0.5, 1, 0.5}
+    local wBaseScale = isEnabled and {sizeWPlate, 1, sizeWPlate * 270 / 450} or {0.5, 1, 0.3}
     
     local mBagPos = isEnabled and {selfPos[1] - 3, selfPos[2] + 5, selfPos[3]} or {selfPos[1] - 3, selfPos[2] + 3, selfPos[3]}
     local aBagPos = isEnabled and {selfPos[1], selfPos[2] + 5, selfPos[3]} or {selfPos[1], selfPos[2] + 3, selfPos[3]}
@@ -307,24 +307,26 @@ local function FitImageToLimits(imgWidth, imgHeight, limitW, limitH, r90)
     local newHeight = effHeight * scale
     return {width = newWidth, height = newHeight}
 end
+-- Пределы плиты хаба. Пропорция 5:3 — под панель ссылок (450x270 в UI-пространстве SetLinks)
+local LIMIT_W = 9.01
+local LIMIT_H = LIMIT_W * 270 / 450
+
 local function FitBase(limitW, limitH, baseSize, base)
     if isPVw() or not aBase or activeEdit then return end
-    local imgWidth, imgHeight = baseSize.x, baseSize.z
-    local newSizes = FitImageToLimits(imgWidth, imgHeight, limitW, limitH, r90)
-    if r90 == 0 then
-        baseSize.x = (limitW/newSizes.width)*sizeWPlate
-        baseSize.z = (limitH/newSizes.height)*sizeWPlate
-    elseif r90 == 1 then
-        baseSize.x = (limitH/newSizes.height)*sizeWPlate
-        baseSize.z = (limitW/newSizes.width)*sizeWPlate
+    local imgW, imgH = baseSize.x, baseSize.z
+    if imgW <= 0 or imgH <= 0 then return end
+    -- связываем по той стороне, которая упирается в предел раньше; вторую считаем по пропорции
+    local newW, newH
+    if imgW / limitW >= imgH / limitH then
+        newW, newH = sizeWPlate, sizeWPlate * imgH / imgW
+    else
+        newW, newH = sizeWPlate * imgW / imgH, sizeWPlate
     end
-    baseSize.x, baseSize.z = vBase.call("round", baseSize.x), vBase.call("round", baseSize.z)
-    if baseSize.x < baseSize.z then baseSize.z = baseSize.x else baseSize.x = baseSize.z end
+    baseSize.x, baseSize.z = vBase.call("round", newW), vBase.call("round", newH)
     JotBase(string.format("{%.2f;%d;%.2f}", baseSize.x, 1, baseSize.z))
     base.setScale(baseSize)
 end
 local function cbTObj()
-    local limitW, limitH = 9.01, 5.35
     wBase = getObjectFromGUID(baseWGUID) wBase.interactable = false
     vBase = getObjectFromGUID(baseVGUID) vBase.interactable = false
     Wait.condition(
@@ -333,9 +335,10 @@ local function cbTObj()
             if nl then wBase.call("MakeLink") end
             r90 = baseSize.z > baseSize.x*1.05 and 1 or 0
             baseSize.x, baseSize.z = vBase.call("round", baseSize.x), vBase.call("round", baseSize.z)
-            if(r90 == 0 and baseSize.x > limitW or baseSize.z > limitH or
-                r90 == 1 and baseSize.x > limitH or baseSize.z > limitW) then
-                FitBase(17, 9, baseSize, wBase)
+            local limitW, limitH = LIMIT_W, LIMIT_H
+            if r90 == 1 then limitW, limitH = limitH, limitW end
+            if baseSize.x > limitW or baseSize.z > limitH then
+                FitBase(limitW, limitH, baseSize, wBase)
             end
             rotBase()
             local sizeZone = {vBase.getBoundsNormalized().size.x, 10, vBase.getBoundsNormalized().size.z}
@@ -375,7 +378,7 @@ function NoBase()
     r1, r3, r90 = 0, 0, 0
     aBase, lnk = nil, ""
     wpx, pxy = nil, nil
-    wBase.setDescription("") wBase.setScale({sizeWPlate, 1, sizeWPlate})
+    wBase.setDescription("") wBase.setScale({sizeWPlate, 1, sizeWPlate * 270 / 450})
     vBase.setScale({sizeVPlate, 1, sizeVPlate})
     local c = {image = CONFIG.IMAGE_ASSETS.DEFAULT_BASE}
     vBase.setCustomObject(c) vBase.reload()
@@ -437,8 +440,11 @@ end
 function isPVw() if wpx then broadcastToAll("Action Canceled While in Parent View.", CONFIG.UI_COLORS.YELLOW) return true end end
 
 function ParceData(bGuid)
+    if not bGuid or bGuid == "" then return end
     local script = aBag.getLuaScript()
-    local startIndex = string.find(script, ",", string.find(script, "-"..bGuid..","))
+    local pos = string.find(script, "-"..bGuid..",", 1, true)
+    if not pos then if vBaseOn then broadcastToAll("No base map.", CONFIG.UI_COLORS.YELLOW) end return end
+    local startIndex = string.find(script, ",", pos, true)
     if not startIndex then if vBaseOn then broadcastToAll("No base map.", CONFIG.UI_COLORS.YELLOW) end return end
 
     local endIndex = script:find("\n", startIndex) or 0
@@ -497,7 +503,7 @@ function CbImport()
     local desc = iBag.getDescription() aBase.setName(CONFIG.ZONE_PREFIX..bagName)
     print(bagName)
     if not desc:find("},{") then
-        local sizeMap = isStandartSize and "{18.0;1.0;18.0}" or "{25.0;1.0;25.0}"
+        local sizeMap = isStandartSize and "{18.0;1.0;10.8}" or "{25.0;1.0;15.0}"
         desc = desc:sub(1, 6)..",{1.85;1;1.85},"..sizeMap..",0,0,2,0"
         iBag.setDescription(desc)
     end
@@ -710,11 +716,18 @@ function ButtonLink()
     linkToMap = nil
 end
 
+local function unpackableSet()
+    local s = {Table = true, Table_Custom = true}
+    for _, n in ipairs(CONFIG.NO_PACK_NAMES or {}) do s[n] = true end
+    return s
+end
+local unpackable
 local function shouldPackItem(item)
+    unpackable = unpackable or unpackableSet()
     local isNotVBase = item.getName() ~= CONFIG.OBJECT_NAMES.VBASE
     local isNotSpecialType = not string.find("FogOfWarTrigger@ScriptingTrigger@3DText", item.name)
     local isNotTaggedNoPack = not item.hasTag("noPack")
-    return isNotVBase and isNotSpecialType and isNotTaggedNoPack
+    return isNotVBase and isNotSpecialType and isNotTaggedNoPack and not unpackable[item.name]
 end
 function ButtonPack(player, _, _, keepBase)
     if isPVw() then return end
@@ -909,7 +922,7 @@ end
 --- Callback functions ---
 function cbNABase(base)
     local selfPos = self.getPosition() + {x=-5.8*r2, y=3, z=0}
-    base.setScale({0.5, 1, 0.5}) base.setName("SBx_Name of Zone")
+    base.setScale({0.5, 1, 0.3}) base.setName("SBx_Name of Zone")
     base.setPosition(selfPos)
 end
 
