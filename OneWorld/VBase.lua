@@ -83,7 +83,8 @@ function setNewLink(data)
     local w, h = 450/plate.x, 270/plate.z
     local lX, lZ = data.locP.x, data.locP.z
     local tScale = data.collisionObj.getScale()
-    local sX, sY = math.ceil(tScale.x*w), math.ceil(tScale.z*h)
+    local sX = data.collisionObj.getVar("sX") or math.ceil(tScale.x*180)
+    local sY = data.collisionObj.getVar("sY") or math.ceil(tScale.z*180)
     local x, y = round(lX*w), round(lZ*h)
     if(data.oneWorld.getVar("r90") == 1 and self.getRotation().z == 180) then
         x = x*(-1)

@@ -184,7 +184,7 @@ local function positionObjectsForMode(selfPos, isEnabled)
     local mBagScale = isEnabled and {0, 0, 0} or {1, 1, 1}
     local aBagScale = isEnabled and {0, 0, 0} or {1, 1, 1}
     local vBaseScale = isEnabled and {sizeVPlate, 1, sizeVPlate} or {0.5, 1, 0.5}
-    local wBaseScale = isEnabled and {sizeWPlate, 1, sizeWPlate * 270 / 450} or {0.5, 1, 0.3}
+    local wBaseScale = isEnabled and {sizeWPlate, 1, sizeWPlate} or {0.5, 1, 0.5}
     
     local mBagPos = isEnabled and {selfPos[1] - 3, selfPos[2] + 5, selfPos[3]} or {selfPos[1] - 3, selfPos[2] + 3, selfPos[3]}
     local aBagPos = isEnabled and {selfPos[1], selfPos[2] + 5, selfPos[3]} or {selfPos[1], selfPos[2] + 3, selfPos[3]}
@@ -307,24 +307,21 @@ local function FitImageToLimits(imgWidth, imgHeight, limitW, limitH, r90)
     local newHeight = effHeight * scale
     return {width = newWidth, height = newHeight}
 end
--- Пределы плиты хаба. Пропорция 5:3 — под панель ссылок (450x270 в UI-пространстве SetLinks)
+-- Плита хаба квадратная: панель ссылок инсетится по глубине, но арт не сжимается в полосу
 local LIMIT_W = 9.01
-local LIMIT_H = LIMIT_W * 270 / 450
+local LIMIT_H = 5.35
+local SQUARE_TOLERANCE = 0.15
 
-local function FitBase(limitW, limitH, baseSize, base)
+-- Всё в локальных осях плиты: getScale/setScale локальные,
+-- getBoundsNormalized() мировые и на повёрнутой плите даёт транспозицию.
+local function FitBase(base)
     if isPVw() or not aBase or activeEdit then return end
-    local imgW, imgH = baseSize.x, baseSize.z
-    if imgW <= 0 or imgH <= 0 then return end
-    -- связываем по той стороне, которая упирается в предел раньше; вторую считаем по пропорции
-    local newW, newH
-    if imgW / limitW >= imgH / limitH then
-        newW, newH = sizeWPlate, sizeWPlate * imgH / imgW
-    else
-        newW, newH = sizeWPlate * imgW / imgH, sizeWPlate
-    end
-    baseSize.x, baseSize.z = vBase.call("round", newW), vBase.call("round", newH)
-    JotBase(string.format("{%.2f;%d;%.2f}", baseSize.x, 1, baseSize.z))
-    base.setScale(baseSize)
+    local sc = base.getScale()
+    if sc.x <= 0 or sc.z <= 0 then return end
+    sc.x, sc.z = vBase.call("round", sizeWPlate), vBase.call("round", sizeWPlate)
+    sc.y = 1
+    JotBase(string.format("{%.2f;%d;%.2f}", sc.x, 1, sc.z))
+    base.setScale(sc)
 end
 local function cbTObj()
     wBase = getObjectFromGUID(baseWGUID) wBase.interactable = false
@@ -334,11 +331,12 @@ local function cbTObj()
             local baseSize = wBase.getBoundsNormalized().size
             if nl then wBase.call("MakeLink") end
             r90 = baseSize.z > baseSize.x*1.05 and 1 or 0
-            baseSize.x, baseSize.z = vBase.call("round", baseSize.x), vBase.call("round", baseSize.z)
-            local limitW, limitH = LIMIT_W, LIMIT_H
-            if r90 == 1 then limitW, limitH = limitH, limitW end
-            if baseSize.x > limitW or baseSize.z > limitH then
-                FitBase(limitW, limitH, baseSize, wBase)
+            local sc = wBase.getScale()
+            local limitX, limitZ = LIMIT_W, LIMIT_H
+            if r90 == 1 then limitX, limitZ = limitZ, limitX end
+            if sc.x > limitX or sc.z > limitZ
+                or math.abs(sc.x / sc.z - 1) > SQUARE_TOLERANCE then
+                FitBase(wBase)
             end
             rotBase()
             local sizeZone = {vBase.getBoundsNormalized().size.x, 10, vBase.getBoundsNormalized().size.z}
@@ -378,7 +376,7 @@ function NoBase()
     r1, r3, r90 = 0, 0, 0
     aBase, lnk = nil, ""
     wpx, pxy = nil, nil
-    wBase.setDescription("") wBase.setScale({sizeWPlate, 1, sizeWPlate * 270 / 450})
+    wBase.setDescription("") wBase.setScale({sizeWPlate, 1, sizeWPlate})
     vBase.setScale({sizeVPlate, 1, sizeVPlate})
     local c = {image = CONFIG.IMAGE_ASSETS.DEFAULT_BASE}
     vBase.setCustomObject(c) vBase.reload()
@@ -503,7 +501,7 @@ function CbImport()
     local desc = iBag.getDescription() aBase.setName(CONFIG.ZONE_PREFIX..bagName)
     print(bagName)
     if not desc:find("},{") then
-        local sizeMap = isStandartSize and "{18.0;1.0;10.8}" or "{25.0;1.0;15.0}"
+        local sizeMap = isStandartSize and "{18.0;1.0;18.0}" or "{25.0;1.0;25.0}"
         desc = desc:sub(1, 6)..",{1.85;1;1.85},"..sizeMap..",0,0,2,0"
         iBag.setDescription(desc)
     end
@@ -922,7 +920,7 @@ end
 --- Callback functions ---
 function cbNABase(base)
     local selfPos = self.getPosition() + {x=-5.8*r2, y=3, z=0}
-    base.setScale({0.5, 1, 0.3}) base.setName("SBx_Name of Zone")
+    base.setScale({0.5, 1, 0.5}) base.setName("SBx_Name of Zone")
     base.setPosition(selfPos)
 end
 
