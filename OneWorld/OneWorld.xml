@@ -9,7 +9,7 @@
         color='#ffffff'
         tooltipFont='Fonts/Allods' tooltipFontSize='20' tooltipPosition='Above'/>
     <Cell dontUseTableCellBackground='true' />
-    <Panel position='0 0 -6' scale='0.5' rotation='0 0 90' />
+    <Panel position='0 0 -6' scale='0.5 0.5 0.5' rotation='0 0 90' />
     
     <Button class='workButton' textColor='Black' color='White' image='uiBackButton' />
     <Button class='editMenuButton' textColor='Black' color='White' image='uiBackButton' resizeTextMaxSize='80' />
